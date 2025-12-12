@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>WebXR AR Dot Demo</title>
+    <style>
+      body { margin: 0; overflow: hidden; }
+      #enter-ar {
+        position: absolute;
+        top: 20px;
+        left: 20px;
+        padding: 12px 18px;
+        background: #007bff;
+        color: white;
+        border-radius: 6px;
+        font-size: 16px;
+        cursor: pointer;
+        z-index: 10;
+      }
+    </style>
+  </head>
+  <body>
+    <button id="enter-ar">Enter AR</button>
+
+    <script type="module">
+      import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.163/build/three.module.js';
+      import { ARButton } from 'https://cdn.jsdelivr.net/npm/three@0.163/examples/jsm/webxr/ARButton.js';
+
+      let camera, scene, renderer;
+      let reticle = null;
+      let hitTestSource = null;
+      let hitTestSourceRequested = false;
+
+      init();
+      animate();
+
+      function init() {
+        scene = new THREE.Scene();
+
+        camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.01, 20);
+
+        renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.xr.enabled = true;
+        document.body.appendChild(renderer.domElement);
+
+        // Visual indicator where the dot will be placed
+        const ringGeom = new THREE.RingGeometry(0.05, 0.06, 32).rotateX(-Math.PI / 2);
+        const ringMat = new THREE.MeshBasicMaterial({ color: 0x00ff00 });
+        reticle = new THREE.Mesh(ringGeom, ringMat);
+        reticle.matrixAutoUpdate = false;
+        reticle.visible = false;
+        scene.add(reticle);
+
+        // Tap: Place dot
+        window.addEventListener("click", () => {
+          if (!reticle.visible) return;
+
+          const dot = new THREE.Mesh(
+            new THREE.SphereGeometry(0.02, 16, 16),
+            new THREE.MeshBasicMaterial({ color: 0xff0000 })
+          );
+          dot.position.setFromMatrixPosition(reticle.matrix);
+          dot.quaternion.setFromRotationMatrix(reticle.matrix);
+          scene.add(dot);
+        });
+
+        // AR button
+        document.body.appendChild(ARButton.createButton(renderer, {
+          requiredFeatures: ['hit-test']
+        }));
+      }
+
+      function animate() {
+        renderer.setAnimationLoop(renderXR);
+      }
+
+      async function renderXR(timestamp, frame) {
+        if (frame) {
+          const referenceSpace = renderer.xr.getReferenceSpace();
+          const session = renderer.xr.getSession();
+
+          // Request hit test source once
+          if (!hitTestSourceRequested) {
+            const viewerSpace = await session.requestReferenceSpace("viewer");
+            hitTestSource = await session.requestHitTestSource({ space: viewerSpace });
+            hitTestSourceRequested = true;
+
+            session.addEventListener("end", () => {
+              hitTestSourceRequested = false;
+              hitTestSource = null;
+            });
+          }
+
+          // Perform hit test and update reticle
+          if (hitTestSource) {
+            const results = frame.getHitTestResults(hitTestSource);
+            if (results.length > 0) {
+              const hit = results[0];
+              const pose = hit.getPose(referenceSpace);
+              reticle.visible = true;
+              reticle.matrix.fromArray(pose.transform.matrix);
+            } else {
+              reticle.visible = false;
+            }
+          }
+        }
+
+        renderer.render(scene, camera);
+      }
+    </script>
+  </body>
+</html>
